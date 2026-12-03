@@ -26,13 +26,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Artifact download failed' }
           $expected = (Get-Content bundle/windows-amd64.tar.gz.sha256) -split ' ' | Select-Object -First 1
           if ((Get-FileHash bundle/windows-amd64.tar.gz).Hash -ne $expected) { throw 'Archive checksum mismatch' }
-          New-Item -ItemType Directory natives | Out-Null
-          tar -xzf bundle/windows-amd64.tar.gz -C natives
+          Write-Output "Verified Windows tarball: $expected ($((Get-Item bundle/windows-amd64.tar.gz).Length) bytes)"
+          New-Item -ItemType Directory extracted | Out-Null
+          tar -xzf bundle/windows-amd64.tar.gz -C extracted
       - name: Capture stereo PCM and close Chromium
         shell: pwsh
         run: |
           Start-Service Audiosrv
           $sources = (Get-ChildItem smoke/src -Recurse -Filter '*.java').FullName
-          javac -classpath 'natives/bin/*' -d classes @sources
+          javac -classpath 'extracted/bin/*' -d classes @sources
           if ($LASTEXITCODE -ne 0) { throw 'Smoke probe did not compile' }
-          java --enable-native-access=ALL-UNNAMED -classpath 'classes;natives/bin/*' dev.serverbrowsers.client.browser.BrowserAudio natives/bin/lib/win64
+          java --enable-native-access=ALL-UNNAMED -classpath 'classes;extracted/bin/*' dev.serverbrowsers.client.browser.BrowserAudio extracted/bin/lib/win64
