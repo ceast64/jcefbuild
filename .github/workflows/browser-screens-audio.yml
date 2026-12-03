@@ -1,0 +1,73 @@
+name: Build Browser Screens audio
+
+on:
+  push:
+    branches: [browser-screens-audio]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  JCEF_REPO: https://github.com/chromiumembedded/java-cef.git
+  JCEF_REF: 17e805ad387d89839fdd2b864466b6510b2a783c
+
+jobs:
+  build:
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-amd64
+            runner: ubuntu-22.04
+            native-directory: bin/lib/linux64
+            jcef: libjcef.so
+            cef: libcef.so
+            helper: jcef_helper
+          - platform: windows-amd64
+            runner: windows-2022
+            native-directory: bin/lib/win64
+            jcef: jcef.dll
+            cef: libcef.dll
+            helper: jcef_helper.exe
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+        if: runner.os == 'Linux'
+      - name: Build Linux runtime
+        if: runner.os == 'Linux'
+        run: bash compile_linux.sh amd64 Release "$JCEF_REPO" "$JCEF_REF"
+      - name: Build Windows runtime
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: compile_windows.bat amd64 Release %JCEF_REPO% %JCEF_REF%
+      - name: Verify archive and record SHA-256
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          NATIVE_DIR: ${{ matrix.native-directory }}
+          JCEF_LIB: ${{ matrix.jcef }}
+          CEF_LIB: ${{ matrix.cef }}
+          HELPER: ${{ matrix.helper }}
+        run: |
+          cd out
+          archive="$PLATFORM.tar.gz"
+          mv binary_distrib.tar.gz "$archive"
+          tar -tzf "$archive" > contents.txt
+          for name in "$JCEF_LIB" "$CEF_LIB" "$HELPER" icudtl.dat resources.pak; do
+            grep -Fx "$NATIVE_DIR/$name" contents.txt
+          done
+          sha256sum "$archive" | tee "$archive.sha256"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ matrix.platform }}
+          path: |
+            out/${{ matrix.platform }}.tar.gz
+            out/${{ matrix.platform }}.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 14

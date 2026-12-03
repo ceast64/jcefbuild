@@ -51,6 +51,12 @@
 
 ---
 
+## Browser Screens audio builds
+
+Use [Build Browser Screens audio](../../actions/workflows/browser-screens-audio.yml) on `browser-screens-audio`. It builds Linux and Windows x86-64 against the pinned JCEF revision, applies `patch/jcef-browser-audio.patch`, and checks the JNI audio export before packaging. The tarballs and SHA-256 files are Actions artifacts, not GitHub Releases. Sandbox behavior is unchanged.
+
+The [Browser Screens runtime guide](https://github.com/ceast64/server-browsers/blob/HEAD/dev/stack/browser-runtime.md#browser-audio-development) covers in-game verification. Keep the mod's archive pins unchanged until the candidate archives pass those checks.
+
 ## Downloading artifacts
 You can find the most recent versions of the artifacts on the [releases](../../releases) page of this repository.
 

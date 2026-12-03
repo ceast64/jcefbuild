@@ -19,11 +19,11 @@ if ("%4"=="") (set "REF=master") ^
 else (set "REF=%4")
 
 :: Execute build with windows Dockerfile
-docker build -t jcefbuild --file DockerfileWindows .
+docker build -t jcefbuild --file DockerfileWindows . || exit /b 1
 
 :: Execute run with windows Dockerfile
 if not exist "jcef" mkdir "jcef"
 rmdir /S /Q out
 mkdir "out"
-docker run --name jcefbuild -v jcef:"C:\jcef" -e TARGETARCH=%1 -e BUILD_TYPE=%2 -e REPO=%REPO% -e REF=%REF% jcefbuild
+docker run --name jcefbuild -v jcef:"C:\jcef" -e TARGETARCH=%1 -e BUILD_TYPE=%2 -e REPO=%REPO% -e REF=%REF% jcefbuild || exit /b 1
 docker cp jcefbuild:/out/binary_distrib.tar.gz out/binary_distrib.tar.gz

@@ -28,6 +28,8 @@ else
     cd /jcef
 fi  
 
+git apply /builder/jcef-browser-audio.patch || exit 1
+
 #CMakeLists patching
 python3 /builder/patch_cmake.py CMakeLists.txt /builder/CMakeLists.txt.patch
 
@@ -49,9 +51,10 @@ for f in ../third_party/cef/cef_binary_*; do
 done
 
 # Linux: Generate 32/64-bit Unix Makefiles.
-cmake -G "Ninja" -DPROJECT_ARCH=${TARGETARCH} -DCMAKE_BUILD_TYPE=${BUILD_TYPE} ..
+cmake -G "Ninja" -DPROJECT_ARCH=${TARGETARCH} -DCMAKE_BUILD_TYPE=${BUILD_TYPE} .. || exit 1
 # Build native part using ninja.
-ninja -j4
+ninja -j4 || exit 1
+nm -D "native/${BUILD_TYPE}/libjcef.so" | grep -F ' T Java_dev_serverbrowsers_client_browser_BrowserAudio_installCapture' || exit 1
 
 #Compile JCEF java classes
 cd ../tools

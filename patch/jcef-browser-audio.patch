@@ -1,0 +1,133 @@
+diff --git a/native/CefClientHandler.cpp b/native/CefClientHandler.cpp
+index 8abbaf6..22ed819 100644
+--- a/native/CefClientHandler.cpp
++++ b/native/CefClientHandler.cpp
+@@ -7,6 +7,96 @@
+ #include "jni_util.h"
+ #include "message_router_handler.h"
+ 
++namespace {
++constexpr int kSampleRate = 48000;
++constexpr int kPacketFrames = 480;
++
++class BrowserScreensAudio final : public CefAudioHandler {
++ public:
++  BrowserScreensAudio(JNIEnv* env, jobject sink, jmethodID start,
++                      jmethodID packet, jmethodID stop)
++      : sink_(env, sink), start_(start), packet_(packet), stop_(stop) {}
++
++  bool GetAudioParameters(CefRefPtr<CefBrowser>,
++                          CefAudioParameters& params) override {
++    params.channel_layout = CEF_CHANNEL_LAYOUT_STEREO;
++    params.sample_rate = kSampleRate;
++    params.frames_per_buffer = kPacketFrames;
++    return true;
++  }
++
++  void OnAudioStreamStarted(CefRefPtr<CefBrowser>,
++                            const CefAudioParameters& params,
++                            int channels) override {
++    stereo_ = channels == 2 && params.sample_rate == kSampleRate;
++    if (stereo_)
++      Notify(start_);
++  }
++
++  void OnAudioStreamPacket(CefRefPtr<CefBrowser>, const float** data,
++                           int frames, int64_t) override {
++    ScopedJNIEnv env;
++    if (!stereo_ || !env.get() || frames <= 0 || frames > kPacketFrames)
++      return;
++    const jlong bytes = frames * sizeof(float);
++    auto left = env->NewDirectByteBuffer(const_cast<float*>(data[0]), bytes);
++    if (left) {
++      auto right = env->NewDirectByteBuffer(const_cast<float*>(data[1]), bytes);
++      if (right)
++        env->CallVoidMethod(sink_, packet_, left, right);
++    }
++    if (env->ExceptionCheck())
++      env->ExceptionDescribe();
++  }
++
++  void OnAudioStreamStopped(CefRefPtr<CefBrowser>) override { Notify(stop_); }
++
++  void OnAudioStreamError(CefRefPtr<CefBrowser>, const CefString&) override {
++    Notify(stop_);
++  }
++
++ private:
++  void Notify(jmethodID method) {
++    ScopedJNIEnv env;
++    if (!env.get())
++      return;
++    env->CallVoidMethod(sink_, method);
++    if (env->ExceptionCheck())
++      env->ExceptionDescribe();
++  }
++
++  const ScopedJNIObjectGlobal sink_;
++  const jmethodID start_;
++  const jmethodID packet_;
++  const jmethodID stop_;
++  bool stereo_ = false;  // Accessed only on the capture thread.
++  IMPLEMENT_REFCOUNTING(BrowserScreensAudio);
++};
++}  // namespace
++
++extern "C" JNIEXPORT void JNICALL
++Java_dev_serverbrowsers_client_browser_BrowserAudio_installCapture(
++    JNIEnv* env, jclass, jobject client, jobject sink) {
++  CefRefPtr<ClientHandler> handler =
++      GetCefFromJNIObject<ClientHandler>(env, client, "CefClientHandler");
++  if (!handler) {
++    env->ThrowNew(env->FindClass("java/lang/IllegalStateException"),
++                  "JCEF client has no native handler");
++    return;
++  }
++  jclass type = env->GetObjectClass(sink);
++  jmethodID start = env->GetMethodID(type, "start", "()V");
++  if (!start)
++    return;
++  jmethodID packet = env->GetMethodID(
++      type, "packet", "(Ljava/nio/ByteBuffer;Ljava/nio/ByteBuffer;)V");
++  if (!packet)
++    return;
++  jmethodID stop = env->GetMethodID(type, "stop", "()V");
++  if (stop)
++    handler->SetAudioHandler(new BrowserScreensAudio(env, sink, start, packet, stop));
++}
++
+ JNIEXPORT void JNICALL
+ Java_org_cef_handler_CefClientHandler_N_1CefClientHandler_1CTOR(
+     JNIEnv* env,
+diff --git a/native/client_handler.h b/native/client_handler.h
+index db28582..9729f3a 100644
+--- a/native/client_handler.h
++++ b/native/client_handler.h
+@@ -12,6 +12,7 @@
+ 
+ #include "include/base/cef_lock.h"
+ #include "include/cef_base.h"
++#include "include/cef_audio_handler.h"
+ #include "include/cef_client.h"
+ 
+ #include "jni_scoped_helpers.h"
+@@ -24,6 +25,10 @@ class ClientHandler : public CefClient {
+   ClientHandler(JNIEnv* env, jobject handler);
+ 
+   // CefClient methods
++  CefRefPtr<CefAudioHandler> GetAudioHandler() override { return audio_handler_; }
++  void SetAudioHandler(CefRefPtr<CefAudioHandler> handler) {
++    audio_handler_ = handler;
++  }
+   CefRefPtr<CefContextMenuHandler> GetContextMenuHandler() override;
+   CefRefPtr<CefDialogHandler> GetDialogHandler() override;
+   CefRefPtr<CefDisplayHandler> GetDisplayHandler() override;
+@@ -66,6 +71,8 @@ class ClientHandler : public CefClient {
+   CefRefPtr<T> GetHandler(const char* class_name);
+ 
+   ScopedJNIObjectGlobal handle_;
++  // Set once on the Java owner thread, before submitting browser creation.
++  CefRefPtr<CefAudioHandler> audio_handler_;
+ 
+   // The child browser window.
+   std::map<int, jobject> browserMap_;

@@ -12,6 +12,8 @@ if exist "jcef\README.md" (echo "Found existing files to build" && cd jcef) ^
 else (echo "Did not find files to build - cloning..." && GOTO :CLONE)
 
 :BUILD
+git apply C:/jcef-browser-audio.patch || exit /b 1
+
 :: CMakeLists patching 
 python C:/patch_cmake.py CMakeLists.txt C:/CMakeLists.txt.patch
 
@@ -31,7 +33,8 @@ if "%TARGETARCH%"=="arm64" (set "PATH=C:/jdk-11;%PATH%")
 if "%TARGETARCH%"=="386" (cmake -G "Ninja" -DJAVA_HOME="C:/Program Files (x86)/Java/jdk1.8.0_211" -DCMAKE_BUILD_TYPE=%BUILD_TYPE% ..)
 if "%TARGETARCH%"=="amd64" (cmake -G "Ninja" -DJAVA_HOME="C:/Program Files/Java/jdk1.8.0_211" -DCMAKE_BUILD_TYPE=%BUILD_TYPE% ..)
 if "%TARGETARCH%"=="arm64" (cmake -G "Ninja" -DJAVA_HOME="C:/jdk-11" -DCMAKE_BUILD_TYPE=%BUILD_TYPE% ..)
-ninja -j4
+ninja -j4 || exit /b 1
+dumpbin /exports "native\%BUILD_TYPE%\jcef.dll" | findstr /c:"Java_dev_serverbrowsers_client_browser_BrowserAudio_installCapture" || exit /b 1
 
 :: Compile java classes
 cd ../tools
