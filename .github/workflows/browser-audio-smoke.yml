@@ -1,0 +1,38 @@
+name: Browser Screens audio bundle smoke
+on:
+  push:
+    branches: [browser-screens-audio-smoke]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  smoke:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Verify and unpack the original CI archive
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 47196899246 --name windows-amd64 --dir bundle
+          if ($LASTEXITCODE -ne 0) { throw 'Artifact download failed' }
+          $expected = (Get-Content bundle/windows-amd64.tar.gz.sha256) -split ' ' | Select-Object -First 1
+          if ((Get-FileHash bundle/windows-amd64.tar.gz).Hash -ne $expected) { throw 'Archive checksum mismatch' }
+          New-Item -ItemType Directory natives | Out-Null
+          tar -xzf bundle/windows-amd64.tar.gz -C natives
+      - name: Capture stereo PCM and close Chromium
+        shell: pwsh
+        run: |
+          Start-Service Audiosrv
+          $sources = (Get-ChildItem smoke/src -Recurse -Filter '*.java').FullName
+          javac -classpath 'natives/bin/*' -d classes @sources
+          if ($LASTEXITCODE -ne 0) { throw 'Smoke probe did not compile' }
+          java --enable-native-access=ALL-UNNAMED -classpath 'classes;natives/bin/*' dev.serverbrowsers.client.browser.BrowserAudio natives/bin/lib/win64
