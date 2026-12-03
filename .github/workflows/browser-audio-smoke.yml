@@ -29,6 +29,12 @@ jobs:
           Write-Output "Verified Windows tarball: $expected ($((Get-Item bundle/windows-amd64.tar.gz).Length) bytes)"
           New-Item -ItemType Directory extracted | Out-Null
           tar -xzf bundle/windows-amd64.tar.gz -C extracted
+          curl.exe --fail --silent --show-error --location -o stock.tar.gz https://github.com/jcefmaven/jcefbuild/releases/download/1.0.71/windows-amd64.tar.gz
+          if ($LASTEXITCODE -ne 0 -or (Get-FileHash stock.tar.gz).Hash -ne 'b88142f66b8ba9015ae240372da34e60c234521f541e4f4e78cd79ccd9a99d9d') {
+              throw 'Stock archive verification failed'
+          }
+          New-Item -ItemType Directory stock | Out-Null
+          tar -xzf stock.tar.gz -C stock
       - name: Capture stereo PCM and close Chromium
         shell: pwsh
         run: |
@@ -36,4 +42,11 @@ jobs:
           $sources = (Get-ChildItem smoke/src -Recurse -Filter '*.java').FullName
           javac -classpath 'extracted/bin/*' -d classes @sources
           if ($LASTEXITCODE -ne 0) { throw 'Smoke probe did not compile' }
-          java --enable-native-access=ALL-UNNAMED -classpath 'classes;extracted/bin/*' dev.serverbrowsers.client.browser.BrowserAudio extracted/bin/lib/win64
+          foreach ($probe in @(@('stock/bin', 'stock'), @('extracted/bin', 'capture'))) {
+              $bin, $mode = $probe
+              $session = "sessions-$mode"
+              java --enable-native-access=ALL-UNNAMED -classpath "classes;$bin/*" dev.serverbrowsers.client.browser.BrowserAudio "$bin/lib/win64" $session $mode
+              if ($LASTEXITCODE -ne 0) { throw "$mode probe failed" }
+              if (Get-Process jcef_helper -ErrorAction SilentlyContinue) { throw "$mode left a browser subprocess" }
+              Remove-Item -Recurse -Force $session
+          }
